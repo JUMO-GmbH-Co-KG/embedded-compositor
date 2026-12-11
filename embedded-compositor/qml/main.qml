@@ -17,39 +17,51 @@ import "Notifications"
 WaylandCompositor {
     objectName: "compositor"
 
-    TextInputManager { }
+    TextInputManager {}
 
     XdgOutputManagerV1 {
         WaylandOutput {
-            objectName: "output"
             id: waylandOutput
+
+            objectName: "output"
+
             transform: {
-                if(rootTransformItem.state == "90") return WaylandOutput.Transform90;
-                else  if(rootTransformItem.state == "180") return WaylandOutput.Transform180;
-                else  if(rootTransformItem.state == "270") return WaylandOutput.Transform270;
-                else  return WaylandOutput.TransformNormal;
+                if (rootTransformItem.state === "90") {
+                    return WaylandOutput.Transform90
+                } else if (rootTransformItem.state === "180") {
+                    return WaylandOutput.Transform180
+                } else if (rootTransformItem.state === "270") {
+                    return WaylandOutput.Transform270
+                } else {
+                    return WaylandOutput.TransformNormal
+                }
             }
+
             physicalSize: Qt.size(configuration.screenPhysicalWidth,configuration.screenPhysicalHeight)
             manufacturer: "JUMO"
             model: "variTron"
 
+            window: window
+
             XdgOutputV1 {
                 id: xdgOutput
+
                 name: "main screen"
                 logicalPosition: waylandOutput.position
                 logicalSize: {
-                    if(waylandOutput.transform == WaylandOutput.Transform90
-                            || waylandOutput.transform == WaylandOutput.Transform270)
-                    return Qt.size(window.height,window.width);
-                    return Qt.size(window.width,window.height);
+                    if (waylandOutput.transform == WaylandOutput.Transform90 || waylandOutput.transform == WaylandOutput.Transform270) {
+                        return Qt.size(window.height,window.width)
+                    } else {
+                        return Qt.size(window.width,window.height)
+                    }
                 }
             }
-            window: window
         }
     }
 
     Window {
         id: window
+
         objectName: "compositorWindow"
 
         // the window tracks the physical screen dimensions
@@ -61,34 +73,54 @@ WaylandCompositor {
 
         RootTransformer {
             id: rootTransformItem
+
             state: dbusScreenInterface.orientation
             fullScreen: dbusScreenInterface.fullScreen
 
             property Item activeArea
 
             Item {
-                Keys.onPressed:
-                    (event)=> {
-                        if (event.key === Qt.Key_Super_L || event.key === Qt.Key_Super_R) {
-                            if(taskSwitcherLoader.item.state === "open") taskSwitcherLoader.item.close();
-                            else taskSwitcherLoader.item.open();
-                        } else if(event.key === Qt.Key_F1) {
-                            rootTransformItem.state = "0"
-                        } else if(event.key === Qt.Key_F2) {
-                            rootTransformItem.state = "90"
-                        } else if(event.key === Qt.Key_F3) {
-                            rootTransformItem.state = "180"
-                        } else if(event.key === Qt.Key_F4) {
-                            rootTransformItem.state = "270"
+                Keys.onPressed: (event)=> {
+                    if (event.key === Qt.Key_Super_L || event.key === Qt.Key_Super_R) {
+                        if (taskSwitcherLoader.item.state === "open") {
+                            taskSwitcherLoader.item.close()
                         } else {
-                            screenSaverController.reset();
+                            taskSwitcherLoader.item.open()
                         }
+                    } else if (event.key === Qt.Key_F1) {
+                        rootTransformItem.state = "0"
+                    } else if (event.key === Qt.Key_F2) {
+                        rootTransformItem.state = "90"
+                    } else if (event.key === Qt.Key_F3) {
+                        rootTransformItem.state = "180"
+                    } else if (event.key === Qt.Key_F4) {
+                        rootTransformItem.state = "270"
+                    } else {
+                        screenSaverController.reset()
                     }
+                }
+
                 focus: true
             }
 
             Item {
                 id: centerArea
+
+                property Item currentShellSurfaceItem
+                readonly property string currentShellSurfaceItemUuid: currentShellSurfaceItem?.uuid ?? ""
+
+                function selectSurface(shellSurface, view) {
+                    for (var i = 0; i < children.length; i++) {
+                        var shellSurfaceItem = children[i]
+                        if (shellSurfaceItem.shellSurface === shellSurface) {
+                            shellSurfaceItem.currentView = view
+                            currentShellSurfaceItem = shellSurfaceItem
+                            return
+                        }
+                    }
+
+                    console.warn("Could not find the ShellSurfaceItem for", shellSurface, view)
+                }
 
                 objectName: "centerArea"
 
@@ -101,110 +133,104 @@ WaylandCompositor {
                     y: keyboardLoader.contentYTranslate
                 }
 
-                property Item surfaceItem
-                onSurfaceItemChanged: {
-                    if(surfaceItem == null) {
-                        if(centerApplicationViewModel.count > 0) {
-                            var entry = centerApplicationViewModel.get(0);
-                            selectSurface(entry.data.surface, entry.data.view);
+                onCurrentShellSurfaceItemChanged: {
+                    if (currentShellSurfaceItem == null) {
+                        if (centerApplicationViewModel.count > 0) {
+                            var entry = centerApplicationViewModel.get(0)
+                            console.log("selectSurface called due to shell surface item destruction fallback to", entry.data.surface, entry.data.view)
+                            selectSurface(entry.data.surface, entry.data.view)
                         } else {
-                            console.log("last surface closed...");
+                            console.log("last surface closed...")
                         }
-                    } else {
-                        taskSwitcherInterface.currentView = surfaceItem.uuid
                     }
                 }
 
-                property ShellSurface surface
-
-                function selectSurface(shellSurface, view) {
-                    for (var i = 0; i < children.length; i++) {
-                        var window = children[i];
-                        if(window.shellSurface === shellSurface) {
-                            window.currentView = view;
-                            surfaceItem = window;
-                            taskSwitcherInterface.currentView = surfaceItem.uuid;
-                            break;
-                        }
-                    }
+                onCurrentShellSurfaceItemUuidChanged: {
+                    taskSwitcherInterface.currentView = currentShellSurfaceItemUuid
                 }
             }
 
             Item {
                 id: leftArea
 
+                property Item currentShellSurfaceItem
+
                 objectName: "leftArea"
 
                 z: rootTransformItem.activeArea === leftArea ? 1 : 0
 
-                width: surfaceItem?.margin ?? 0
+                width: currentShellSurfaceItem?.margin ?? 0
                 anchors.bottom: bottomArea.top
                 anchors.left: parent.left
                 anchors.top: topArea.bottom
-                property Item surfaceItem
                 visible: !rootTransformItem.fullScreen
             }
 
             Item {
                 id: rightArea
 
+                property Item currentShellSurfaceItem
+
                 objectName: "rightArea"
 
                 z: rootTransformItem.activeArea === rightArea ? 1 : 0
 
-                width: surfaceItem?.margin ?? 0
+                width: currentShellSurfaceItem?.margin ?? 0
                 anchors.bottom:bottomArea.top
                 anchors.right: parent.right
                 anchors.top: topArea.bottom
-                property Item surfaceItem
                 visible: !rootTransformItem.fullScreen
             }
 
             Item {
                 id: topArea
 
+                property Item currentShellSurfaceItem
+
                 objectName: "topArea"
 
                 z: rootTransformItem.activeArea === topArea ? 1 : 0
 
-                height: surfaceItem?.margin ?? 0
+                height: currentShellSurfaceItem?.margin ?? 0
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                property Item surfaceItem
                 visible: !rootTransformItem.fullScreen
             }
 
             Item {
                 id: bottomArea
 
+                property Item currentShellSurfaceItem
+
                 objectName: "bottomArea"
 
                 z: rootTransformItem.activeArea === bottomArea ? 1 : 0
 
-                height: surfaceItem?.margin ?? 0
+                height: currentShellSurfaceItem?.margin ?? 0
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
-                property Item surfaceItem
                 visible: !rootTransformItem.fullScreen
             }
 
             Loader {
                 id: taskSwitcherLoader
 
+                function doSwitch(shellSurface, view) {
+                    console.log("selectSurface called due to task switcher loader activation of", shellSurface, view)
+                    centerArea.selectSurface(shellSurface, view)
+                }
+
                 z: 2
 
                 anchors.fill:parent
                 source: configuration.taskSwitcherUrl
                 active: true
+
                 onLoaded: {
                     item.surfaceModel = centerApplicationViewModel
                     item.switchTask.connect(doSwitch)
-                }
-
-                function doSwitch(shellSurface, view) {
-                    centerArea.selectSurface(shellSurface, view);
                 }
             }
 
@@ -217,9 +243,10 @@ WaylandCompositor {
 
                 source: "Keyboard.qml"
                 anchors.fill: parent
+
                 onStatusChanged: {
                     if (status === Loader.Error) {
-                        console.warn("Failed to load virtual keyboard:", sourceComponent.errorString());
+                        console.warn("Failed to load virtual keyboard:", sourceComponent.errorString())
                     }
                 }
             }
@@ -271,96 +298,104 @@ WaylandCompositor {
     ListModel {
         id: centerApplicationViewModel
 
-        property var surfaces: ({});
+        property var surfaces: ({})
 
         function addSurface(shellSurface, shellSurfaceItem) {
-            if(surfaces.hasOwnProperty(shellSurface)) {
-                console.debug("application model: duplicate key! "+shellSurface.uuid);
-                return;
+            if (surfaces.hasOwnProperty(shellSurface)) {
+                console.debug("application model: duplicate key!", shellSurface.uuid)
+                return
             }
 
             surfaces[shellSurface] = {
                 views: []
-            };
-            append({data: {view: null, surface: shellSurface}});
-            shellSurfaceItem.surfaceDestroyed.connect(function(){
-                removeSurface(shellSurface);
-            });
+            }
 
-            shellSurface.anchorChanged.connect(function(){
-                if(shellSurface.anchor !== EmbeddedShellTypes.Center) removeSurface(shellSurface);
+            append({data: {view: null, surface: shellSurface}})
+            shellSurfaceItem.surfaceDestroyed.connect(function() {
+                removeSurface(shellSurface)
+            })
+
+            shellSurface.anchorChanged.connect(function() {
+                if (shellSurface.anchor !== EmbeddedShellTypes.Center) {
+                    removeSurface(shellSurface)
+                }
             });
         }
 
         function removeSurface(shellSurface) {
-            for (var i = count - 1; i >= 0; i--) {
-                if(get(i).data.surface === shellSurface) {
-                    remove(i);
+            for (var i = count - 1; i >= 0; --i) {
+                if (get(i).data.surface === shellSurface) {
+                    remove(i)
                 }
             }
             delete surfaces[shellSurface]
         }
 
         function createView(shellSurface, view) {
-            var entry = surfaces[shellSurface];
-            console.log("compositor: create view", view , "with entry", entry);
+            console.log("compositor: create view", view, "for surface", shellSurface)
+            var entry = surfaces[shellSurface]
 
             view.aboutToBeSelected.connect(function() {
-                taskSwitcherInterface.currentView = view.uuid;
+                if (!centerArea.currentShellSurfaceItem || centerArea.currentShellSurfaceItem.currentView !== view) {
+                    console.log("selectSurface called due to view", view, "aboutToBeSelected.", view.uuid, centerArea.currentShellSurfaceItem?.uuid)
+                    centerArea.selectSurface(shellSurface, view)
+                }
             })
 
             view.aboutToBeDestroyed.connect(function() {
-                for (var i = 0; i < count; i++) {
-                    var data = get(i).data;
+                for (var i = count - 1; i >= 0; --i) {
+                    var data = get(i).data
                     if (data.view === view) {
-                        var surface = data.surface;
-                        remove(i);
+                        var surface = data.surface
+                        remove(i)
 
                         if (!findByUuid(data.surface.uuid)) {
-                            append({data: {view: null, surface: shellSurface}});
+                            append({data: {view: null, surface: shellSurface}})
                         }
 
                         // Fall back to uuid of surface
-                        if (taskSwitcherInterface.currentView === view.uuid) {
-                            taskSwitcherInterface.currentView = data.surface.uuid;
+                        if (centerArea.currentShellSurfaceItem?.currentView === view) {
+                            console.log("selectSurface called due to view", view, "aboutToBeDestroyed. Falling back to uuid", data.surface.uuid, "of surface")
+                            centerArea.selectSurface(shellSurface, null)
                         }
 
-                        var entry = surfaces[shellSurface];
-                        var index = entry.views.indexOf(view);
+                        var entry = surfaces[shellSurface]
+                        var index = entry.views.indexOf(view)
                         if (index >= 0) {
-                            entry.views.splice(index, 1);
+                            entry.views.splice(index, 1)
                         }
 
-                        return;
+                        return
                     }
                 }
 
                 console.warn("view", view, "not found in view model!")
             });
 
-            append({data: {view: view, surface: shellSurface}});
+            append({data: {view: view, surface: shellSurface}})
 
-            if(entry.views.length === 0) {
-                console.log("setting first view!");
-                entry.views.push(view);
+            if (entry.views.length === 0) {
+                entry.views.push(view)
 
+                // Remove the surface entry without a view that was created during surface creation
                 for (var i = 0; i < count; i++) {
                     var data = get(i).data
-                    if(data.surface === shellSurface && !data.view) {
-                        remove(i);
-                        break;
+                    if (data.surface === shellSurface && !data.view) {
+                        remove(i)
+                        break
                     }
                 }
 
-                if (centerArea.surfaceItem.shellSurface === shellSurface) {
-                    centerArea.selectSurface(shellSurface, view);
+                if (!centerArea.currentShellSurfaceItem || centerArea.currentShellSurfaceItem.shellSurface === shellSurface) {
+                    console.log("selectSurface called due to first view being created", shellSurface, view)
+                    centerArea.selectSurface(shellSurface, view)
                 }
             }
         }
 
         function findByUuid(uuid) {
             for (var i = 0; i < count; i++) {
-                var entry = get(i).data;
+                var entry = get(i).data
                 if (entry.surface.uuid === uuid || entry.view !== null && entry.view.uuid === uuid) {
                     return entry
                 }
@@ -369,12 +404,12 @@ WaylandCompositor {
     }
 
     Component {
-        id: chromeComponent
+        id: shellSurfaceItemComponent
 
         ShellSurfaceItem {
             id: shellSurfaceItem
 
-            property bool isCurrentSurface: parent.surfaceItem === shellSurfaceItem
+            property bool isCurrentSurface: parent.currentShellSurfaceItem === shellSurfaceItem
             visible: isCurrentSurface
 
             onActiveFocusChanged: {
@@ -390,8 +425,8 @@ WaylandCompositor {
             onHeightChanged: Qt.callLater(handleResized)
 
             Component.onCompleted: {
-                handleAnchor();
-                updateVisibility();
+                handleAnchor()
+                updateVisibility()
             }
 
             property int margin: shellSurface.margin
@@ -399,27 +434,27 @@ WaylandCompositor {
             property var currentView: null
 
             onCurrentViewChanged: {
-                if(currentView != null) {
-                    currentView.select();
+                if (currentView != null) {
+                    currentView.select()
                 }
             }
 
             onIsCurrentSurfaceChanged: {
-                updateVisibility();
+                updateVisibility()
             }
 
             Connections {
                 target: shellSurface
                 function onAnchorChanged() {
-                    handleAnchor();
+                    handleAnchor()
                 }
 
                 function onSizeChanged(size) {
-                    Qt.callLater(handleResized);
+                    Qt.callLater(handleResized)
                 }
 
                 function onCreateView(view) {
-                    centerApplicationViewModel.createView(shellSurface, view);
+                    centerApplicationViewModel.createView(shellSurface, view)
                 }
 
                 function onActivate() {
@@ -429,58 +464,60 @@ WaylandCompositor {
 
             function updateVisibility() {
                 if (shellSurface) {
-                    shellSurface.sendVisibleChanged(isCurrentSurface);
+                    shellSurface.sendVisibleChanged(isCurrentSurface)
                 }
             }
 
             function handleAnchor() {
-                var targetArea = anchorMap[shellSurface.anchor];
+                var targetArea = anchorMap[shellSurface.anchor]
 
-                if(shellSurface.anchor === EmbeddedShellTypes.Center) {
-                    centerApplicationViewModel.addSurface(shellSurface, shellSurfaceItem);
-                } else if(shellSurface.anchor === EmbeddedShellTypes.Undefined) {
-                    shellSurfaceItem.parent = limboArea;
-                    console.log("undefined -> noop");
-                    return;
+                if (shellSurface.anchor === EmbeddedShellTypes.Center) {
+                    centerApplicationViewModel.addSurface(shellSurface, shellSurfaceItem)
+                } else if (shellSurface.anchor === EmbeddedShellTypes.Undefined) {
+                    shellSurfaceItem.parent = limboArea
+                    console.log("undefined -> noop")
+                    return
                 }
 
-                shellSurfaceItem.parent = targetArea;
-                shellSurfaceItem.anchors.left = targetArea !== rightArea ? targetArea.left : undefined;
-                shellSurfaceItem.anchors.right = targetArea !== leftArea ? targetArea.right : undefined;
-                shellSurfaceItem.anchors.top = targetArea !== bottomArea ? targetArea.top : undefined;
-                shellSurfaceItem.anchors.bottom = targetArea !== topArea ? targetArea.bottom : undefined;
+                shellSurfaceItem.parent = targetArea
+                shellSurfaceItem.anchors.left = targetArea !== rightArea ? targetArea.left : undefined
+                shellSurfaceItem.anchors.right = targetArea !== leftArea ? targetArea.right : undefined
+                shellSurfaceItem.anchors.top = targetArea !== bottomArea ? targetArea.top : undefined
+                shellSurfaceItem.anchors.bottom = targetArea !== topArea ? targetArea.bottom : undefined
 
-                if(shellSurface.anchor !== EmbeddedShellTypes.Undefined) {
-                    targetArea.surfaceItem = shellSurfaceItem;
+                if (shellSurface.anchor !== EmbeddedShellTypes.Undefined
+                        && shellSurface.anchor !== EmbeddedShellTypes.Center) {
+                    // Note: Center area surface selection is done via TaskSwitcher and not automatically
+                    targetArea.currentShellSurfaceItem = shellSurfaceItem
                 }
             }
 
             function handleResized() {
-                let newWidth = width;
-                let newHeight = height;
+                let newWidth = width
+                let newHeight = height
 
                 // Only resize the side that is anchored, the other is taken from the client,
                 // otherwise there can be a race between the client changing its requested size
                 // and the compositor applying one, particularly when it comes to screen rotation.
 
-                const targetArea = anchorMap[shellSurface.anchor];
+                const targetArea = anchorMap[shellSurface.anchor]
                 if (targetArea) {
                     if (targetArea === bottomArea || targetArea === topArea) {
                         // Horizontally constrained, take height from client,
                         // or as fallback the current height.
-                        newHeight = shellSurface.size.height || implicitHeight;
+                        newHeight = shellSurface.size.height || implicitHeight
                     } else if (targetArea === leftArea || targetArea === rightArea) {
                         // Vertically constrained, take width from client,
                         // or as fallback the current width.
-                        newWidth = shellSurface.size.width || implicitWidth;
+                        newWidth = shellSurface.size.width || implicitWidth
                     }
                 }
 
                 if (newWidth <= 0 || newHeight <= 0) {
-                    return;
+                    return
                 }
 
-                shellSurface.sendConfigure(Qt.size(newWidth, newHeight));
+                shellSurface.sendConfigure(Qt.size(newWidth, newHeight))
 
                 if (keyboardLoader.item && shellSurfaceItem.activeFocus) {
                     // Note: This forces a reevaluation of Qt.inputMethod.keyboardRectangle on the client side.
@@ -495,49 +532,60 @@ WaylandCompositor {
 
     EmbeddedShell {
         onSurfaceAdded: (surface) => {
-            chromeComponent.createObject(limboArea, { "shellSurface": surface } );
+            shellSurfaceItemComponent.createObject(limboArea, { "shellSurface": surface } )
         }
     }
 
     TaskSwitcherInterface {
         id: taskSwitcherInterface
-        onOpenRequested: taskSwitcherLoader.item.open();
-        onCloseRequested: taskSwitcherLoader.item.close();
-        viewModel: centerApplicationViewModel
-        onCurrentViewChanged: {
-            var entry = centerApplicationViewModel.findByUuid(currentView);
 
-            if (entry) {
-                centerArea.selectSurface(entry.surface, entry.view);
-            } else {
-                console.warn("Could not find", currentView, "in centerApplicationViewModel!");
+        viewModel: centerApplicationViewModel
+
+        onOpenRequested: taskSwitcherLoader.item.open()
+        onCloseRequested: taskSwitcherLoader.item.close()
+
+        onCurrentViewChanged: {
+            var entry = centerApplicationViewModel.findByUuid(currentView)
+
+            if (!entry) {
+                console.warn("Could not find", currentView, "in centerApplicationViewModel!")
+                return
+            }
+
+            if (!centerArea.currentShellSurfaceItem || centerArea.currentShellSurfaceItem.uuid !== currentView) {
+                console.log("selectSurface called due to task switcher activation of", currentView)
+                centerArea.selectSurface(entry.surface, entry.view)
             }
         }
     }
 
     GlobalOverlayInterface {
         onShowRequested: (message) => {
-            globalOverlayLoader.item.show(message);
+            globalOverlayLoader.item.show(message)
         }
 
         onHideRequested: {
-            if(globalOverlayLoader.active)
+            if (globalOverlayLoader.active) {
                 globalOverlayLoader.item.hide()
+            }
         }
     }
 
     CompositorScreenInterface {
         id: dbusScreenInterface
+
         screenSaverActive: screenSaverController.screenSaverActive
-        onShowScreenSaver: screenSaverController.showScreenSaver();
         screenSaverEnabled: configuration.screenSaverEnabled
         screenSaverTimeoutSeconds: configuration.screenSaverTimeoutSeconds
         orientation: configuration.screenOrientation
         fullScreen: configuration.fullScreen
+
+        onShowScreenSaver: screenSaverController.showScreenSaver()
     }
 
     ConfigurationHive {
         id: configuration
+
         property url taskSwitcherUrl: "DefaultTaskSwitcher/TaskSwitcher.qml"
         property url globalOverlayUrl: "DefaultGlobalOverlay/GlobalOverlay.qml"
         property url screenSaverUrl: "DefaultScreenSaver/ScreenSaver.qml"
